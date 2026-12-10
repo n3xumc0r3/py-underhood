@@ -19,7 +19,7 @@
 
 ## Что внутри
 
-~23 400 строк, 18 глав и 4 приложения, 225 разделов с собственным коротким якорем `#N.M`. Все примеры проверены на CPython 3.12+.
+Все примеры проверены на CPython 3.12+. У каждого раздела свой короткий якорь `#N.M` — на него можно сослаться напрямую.
 
 ### Краткое оглавление
 
@@ -35,7 +35,7 @@
 | VIII | [Внутренности CPython](book/08-cpython-internals.md) | байт-код, фреймы, интернация строк, кэш малых чисел, GIL, цикл сборки мусора |
 | IX | [Кодировки и кодеки](book/09-encodings.md) | UTF-8/16, `codecs`, BOM, свой кодек через `codecs.register()` |
 | X | [Интроспекция окружения](book/10-introspection.md) | `sys.flags`, `os.environ`, `PYTHON*` переменные, audit hooks, faulthandler |
-| XI | [Полезные модули stdlib](book/11-stdlib.md) | `itertools`, `functools`, `collections`, `pathlib`, `subprocess`, `concurrent.futures`, ещё 25+ модулей |
+| XI | [Полезные модули stdlib](book/11-stdlib.md) | `itertools`, `functools`, `collections`, `pathlib`, `subprocess`, `concurrent.futures` и другие модули stdlib |
 | XII | [Линтеры и директивы](book/12-linters.md) | `# noqa` (включая `# ruff: noqa` и RUF100), `# type: ignore[code]` vs `# pyright: ignore`, ruff, `pyproject.toml`, pre-commit |
 | XIII | [Тестирование](book/13-testing.md) | assert в байт-коде, unittest/mock изнутри, doctest, pytest (fixtures, assertion rewriting), coverage.py, sys.settrace и sys.monitoring (PEP 669), тесты самого CPython, диагностические режимы для CI |
 | XIV | [Упаковка](book/14-packaging.md) | importlib.metadata, анатомия dist-info (METADATA/RECORD/WHEEL), pyproject.toml (PEP 621), build-бэкенды и изоляция PEP 517, sdist vs wheel, теги wheel-имени, pip изнутри (резолвер, кэши, генерация скриптов), editable-механика (.pth и finder), PEP 508/440 (спекифаеры, маркеры), entry points и плагины, публикация на PyPI, zipapp + бенчмарки pip/uv |
@@ -43,12 +43,13 @@
 | XVI | [Механика импорта](book/16-import.md) | IMPORT_NAME и sys.modules, анатомия sys.path и -P, finders/path hooks, ModuleSpec и loaders, namespace-пакеты (PEP 420), круговые импорты, PEP 562 и LazyLoader, reload, builtin/frozen/extension/zipimport, кастомные импорт-хуки, -X importtime + бенчмарки старта |
 | XVII | [Не только CPython](book/17-implementations.md) | язык против реализации, PyPy/GraalPy/MicroPython/RustPython, Jython/IronPython/Stackless/Pyston, Numba/Cython, IPython и Jupyter |
 | XVIII | [C-расширения и C API](book/18-c-api.md) | ctypes (структуры, колбэки, use_errno), cffi ABI/API, PyObject и owned/borrowed-ссылки, бессмертные объекты (PEP 683), свой модуль (METH_*), свой тип (static/heap), PyErr-протокол, GIL из C (Py_BEGIN_ALLOW_THREADS), stable ABI (abi3), сборки без GIL, встраивание интерпретатора, отладка + бенчмарки |
-| A | [Прил. A. Системы обнаружения плагиата](book/appendix-a-plagiarism.md) | Winnowing, MOSS, JPlag, Dolos, метрики Хальстеда, McCabe |
-| B | [Прил. B. Взаимодействие с системами проверки кода](book/appendix-b-code-checkers.md) | косметические и архитектурные приёмы, песочницы, обход через `__subclasses__()` |
-| C | [Прил. C. Code golf](book/appendix-c-code-golf.md) | Python на минималках — сжатие, алиасы, канонические задачи, разбор онелинеров |
-| D | [Прил. D. Где почитать](book/appendix-d-references.md) | библиография: PEP-ы, книги по CPython internals, статьи |
+| A | [Прил. A. Где почитать](book/appendix-a-references.md) | библиография: PEP-ы, книги по CPython internals, статьи |
+| B | [Прил. B. Системы обнаружения плагиата](book/appendix-b-plagiarism.md) | Winnowing, MOSS, JPlag, Dolos, метрики Хальстеда, McCabe |
+| C | [Прил. C. Взаимодействие с системами проверки кода](book/appendix-c-code-checkers.md) | косметические и архитектурные приёмы, песочницы, обход через `__subclasses__()` |
+| D | [Прил. D. Code golf](book/appendix-d-code-golf.md) | Python на минималках — сжатие, алиасы, канонические задачи, разбор онелинеров |
+| E | [Прил. E. Анатомия случайности](book/appendix-e-randomness.md) | PRNG/CSPRNG, MT19937 и его клоны, энтропия ядра, `secrets` |
 
-Полное кликабельное оглавление по всем 225 разделам — на сайте: **<https://n3xumc0r3.github.io/>**
+Полное кликабельное оглавление — на сайте: **<https://n3xumc0r3.github.io/>**
 
 ## Как читать
 
@@ -105,11 +106,14 @@ py-underhood/
 ├── overrides/
 │   └── main.html               # OG tags + Twitter Card + JSON-LD для SEO
 ├── scripts/                    # Утилиты для поддержки контента
-│   ├── split_book.py           # Разбивка исходного markdown на 17 файлов
+│   ├── split_book.py           # Разбивка исходного markdown на файлы частей
 │   ├── add_anchors.py          # Якоря {#N.M} ко всем H2/H3
 │   ├── fix_list_separation.py  # Пустая строка между абзацем и списком
 │   ├── join_list_continuations.py  # Склейка continuation-строк в list items
-│   └── tighten_lists.py        # Tight lists (без <p> обёртки)
+│   ├── tighten_lists.py        # Tight lists (без <p> обёртки)
+│   ├── anchor_check.py         # Якоря {#N.M}: дубликаты, ссылки index.md/README.md
+│   ├── renumber_complexity.py  # Перенумерация разделов/частей (карта старых->новых)
+│   └── renumber_log.txt        # Лог последней перенумерации
 ├── .github/
 │   ├── ISSUE_TEMPLATE/         # Шаблоны: bug_report, feature_proposal
 │   ├── workflows/

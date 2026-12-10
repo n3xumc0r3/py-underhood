@@ -204,7 +204,7 @@ g.close()            # генератор поднимет GeneratorExit, очи
 next(g)             # StopIteration
 ```
 
-`close()` вставляет `GeneratorExit` в генератор. Если генератор поймал `GeneratorExit` и продолжил `yield`-ить — это `RuntimeError: generator ignored GeneratorExit`. Если же при `close()` из `finally`/`except` вылетит **любое другое** исключение (не `GeneratorExit` и не `StopIteration`) — оно пробрасывается наружу, к коду, вызвавшему `close()`:
+`close()` вставляет `GeneratorExit` в генератор. Если генератор поймал `GeneratorExit` и продолжил `yield`-ить — это `RuntimeError: generator ignored GeneratorExit`. Если же при `close()` из `finally`/`except` вылетит другое исключение — оно пробрасывается наружу, к коду, вызвавшему `close()`. Одна оговорка: `StopIteration` особых исключений не образует — по PEP 479 (см. 3.1) `StopIteration`, вылетевшая из генератора при `close()`, транслируется в `RuntimeError: generator raised StopIteration`, и именно она всплывает у вызывающего:
 
 ```python
 def bad_cleanup():
@@ -219,6 +219,16 @@ g.close()   # ValueError: cleanup failed — всплывает у вызыва�
 ```
 
 ⚠️ **`GeneratorExit` наследуется от `BaseException`**, а не от `Exception` — поэтому `except Exception:` его **не поймает**. Это гарантирует, что генератор можно закрыть даже если внутри есть широкий `except Exception`. Внутри `except GeneratorExit` разрешено только освобождать ресурсы и завершаться через `return` — **нельзя `yield`**.
+И замкнутый круг: `send()`/`next()` в **исполняющийся** генератор (например, генератор итерирует сам себя) — `ValueError: generator already executing`:
+
+```python
+def self_iter():
+    for x in self_gen:      # читаем сами себя
+        yield x
+
+self_gen = self_iter()
+next(self_gen)              # ValueError: generator already executing
+```
 
 ## 3.5. Бесконечные генераторы { #3.5 }
 
@@ -440,6 +450,8 @@ print(c1 | c2)   # union — максимум по каждому ключу: Co
 print(c1 & c2)   # intersection — минимум: Counter({'a': 1, 'b': 1})
 ```
 
+Батч-операции, о которых легко забыть: `c.total()` (3.10+) — сумма всех счётчиков (`Counter('aab').total() == 3`); `c.update(other)` — прибавление батчем (принимает итератор или маппинг, эквивалент `+=`); `c.subtract(other)` — вычитание батчем, при этом отрицательные значения **не** отбрасываются (в отличие от оператора `-`).
+
 ### `set` / `frozenset` — множества и их операции { #3.9-set }
 
 `set` — изменяемое множество, `frozenset` — неизменяемое (хешируемое, можно как ключ dict). Создание:
@@ -495,7 +507,7 @@ s.add(4)          # {1, 2, 3, 4}
 s.remove(4)       # {1, 2, 3} — KeyError если нет
 s.discard(99)     # {1, 2, 3} — НЕ падает если нет (remove, но без KeyError)
 s.pop()           # удаляет и возвращает произвольный элемент (KeyError если пусто)
-s.clear()         # {} — очистить
+s.clear()         # set() — очистить ({ } — это пустой dict, см. выше в этой секции!)
 s.copy()          # shallow copy
 ```
 
@@ -684,7 +696,7 @@ async def main():
 asyncio.run(main())
 ```
 
-`async for` — сахар ровно по той же схеме, что `for` в 3.1: вызвать `__aiter__()`, затем `await obj.__anext__()` до `StopAsyncIteration`. Полная таблица соответствия:
+`async for` — сахар ровно по той же схеме, что `for` в 3.1: вызвать `__aiter__()`, затем `await obj.__anext__()` до `StopAsyncIteration`. Для пошагового обхода **из синхронного кода** есть встроенные `aiter(obj)`/`anext(obj[, default])` (3.10+): `anext` возвращает **корутину** (`await anext(g)` ≈ `await g.__anext__()`), а форма с `default` отдаёт его вместо `StopAsyncIteration` — зеркально `next(it, default)`. Полная таблица соответствия:
 
 | Синхронный (Часть III) | Асинхронный (здесь и 4.8) | Что общего |
 |---|---|---|

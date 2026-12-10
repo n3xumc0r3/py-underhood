@@ -77,7 +77,7 @@ print(sys._xoptions)
 - `-X warn_default_encoding` — `EncodingWarning` на каждый `open()` без явного `encoding` (PEP 597, эквивалент `PYTHONWARNDEFAULTENCODING`)
 - `-X perf` — поддержка Linux perf-профайлера (3.12+, `PYTHONPERFSUPPORT`)
 - `-X perf_jit` — то же + DWARF-аннотации, чтобы perf показывал Python-вызовы через JIT (3.13+, `PYTHON_PERF_JIT_SUPPORT`)
-- `-X importtime` — в 3.13+ дополнительно помечает уже загруженные модули словом `cached` в логе импортов
+- `-X importtime` — построчный лог времени импорта в stderr (имя модуля, self/cumulative микросекунды); маркера `cached` нет ни в 3.12, ни в 3.13 — попадание в кэш `sys.modules` просто не создаёт строку
 - `-X cpu_count=N` — подменить `os.cpu_count()` / `os.process_cpu_count()` / `multiprocessing.cpu_count()` (3.13+, эквивалент `PYTHON_CPU_COUNT`)
 - `-X gil=0/1` — принудительно включить/выключить GIL в free-threaded сборках (3.13+; env `PYTHON_GIL`)
 - `-X presite=package.module` — импортировать модуль до `site` и до появления `__main__` (3.13+, env `PYTHON_PRESITE`)
@@ -292,6 +292,8 @@ except FileNotFoundError:
 print(os.path.exists('/.dockerenv'))  # True для Docker
 ```
 
+Логичное продолжение — **лимиты контейнера**, а не только сам факт контейнера: cgroup v2 — `cat /sys/fs/cgroup/memory.max` (`max` = без лимита) и `cpu.max` (`100000 100000` = квота 1 CPU, период 100 мс); cgroup v1 — `/sys/fs/cgroup/memory/memory.limit_in_bytes`. Нюанс: `os.cpu_count()` возвращает ядра хоста и affinity, но **не** учитывает cgroup-квоту `cpu.max` — для «сколько мы реально можем» читайте лимиты напрямую.
+
 `/proc/self/environ` — снимок окружения **на момент старта процесса**: не реагирует на изменения `os.environ[...] = ...` (в отличие от `os.environ`, который синхронизирован с C-level `environ`), полезен для аудита «что было в env при запуске».
 
 ## 10.7. Audit hooks (PEP 578, Python 3.8+) { #10.7 }
@@ -326,7 +328,7 @@ open('/tmp/x', 'w').close()
 |---|---|---|
 | `exec` | `exec(obj)` / `eval(obj)` | `(code_object,)` |
 | `compile` | `compile(source, filename, ...)` | `(source, filename)` — по PEP 578, без mode |
-| `import` | каждый оператор import | `(module, filename, sys.path, sys.meta_path, sys.path_hooks)` |
+| `import` | фактическая загрузка модуля (повторный импорт из кэша `sys.modules` событие НЕ поднимает) | `(module, filename, sys.path, sys.meta_path, sys.path_hooks)` |
 | `open` | `open(path, ...)` | `(path, mode, flags)` |
 | `socket.connect` | исходящее соединение | `(socket, address)` |
 | `socket.getaddrinfo` | DNS-резолв | `(host, port, family, type, protocol)` |
@@ -335,7 +337,7 @@ open('/tmp/x', 'w').close()
 | `os.remove` / `os.rename` | удаление/переименование | `(path, dir_fd)` / `(src, dst, ...)` |
 | `sys._getframe` | доступ к чужим фреймам | `(depth,)` |
 | `pickle.find_class` | десериализация объектов по ссылке на класс | `(module, name)` |
-| `sys.addaudithook` | установка нового хука | `(hook,)` |
+| `sys.addaudithook` | установка нового хука | `()` — аргументов нет («raised with no arguments») |
 
 Для задач из 10.7 («что делает тестирующая система с моим файлом») самый частотный набор — `open`, `import`, `exec`, `compile`, `socket.*`, `subprocess.Popen`.
 

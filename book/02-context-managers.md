@@ -100,7 +100,17 @@ with suppress(FileNotFoundError):
     os.remove("temp_file.txt")
 ```
 
-Под капотом — менеджер с `__exit__`, возвращающим `True`, если исключение — экземпляр одного из указанных типов (проверка через `isinstance`, подклассы тоже подавляются).
+Под капотом — менеджер с `__exit__`, возвращающим `True`, если тип исключения входит в указанные. Проверка — через **`issubclass(exc_type, exceptions)`**, а не `isinstance` (bpo-12029): подклассы подавляются, но переопределённый у метакласса `__instancecheck__` не учитывается. Если тип не совпал — `__exit__` возвращает `False` (не `None`), и исключение пробрасывается дальше.
+
+С Python 3.12 `suppress` понимает и `ExceptionGroup`: подавленные типы **вырезаются** из группы, остаток пробрасывается дальше:
+
+```python
+try:
+    with suppress(ValueError, TypeError):
+        raise ExceptionGroup('eg', [ValueError(), OSError()])
+except ExceptionGroup as eg:
+    print(repr(eg))     # ExceptionGroup('eg', [OSError()])
+```
 
 **`contextlib.ExitStack`** — для динамического набора менеджеров, когда их число неизвестно заранее:
 
@@ -123,6 +133,14 @@ with ExitStack() as stack:
     stack.callback(lambda: print("cleanup 2"))
     # При выходе вызовутся в обратном порядке: cleanup 2, cleanup 1
 ```
+
+Три тонкости, которые всплывают на практике:
+
+- **`callback(fn, *args, **kwargs)`** принимает аргументы сразу — `partial` не нужен: `stack.callback(os.remove, path)`. Возвращённый хук можно отменить: `c = stack.callback(fn); c.cancel()`.
+- **`stack.pop_all()`** «отщепляет» накопленные очистки в новый стек — канонический commit/rollback: всё прошло — `stack = stack.pop_all()`, очистки отменяются; упало — обычный выход из `with` откатывает.
+- **Исключение, пойманное `try/except` внутри тела `with`, до `__exit__` не доходит** — тот увидит `(None, None, None)`; доходят только непойманные исключения.
+
+Асинхронный двойник — **`contextlib.AsyncExitStack`** (3.7+): тот же API, но `enter_async_context()`/`push_async_exit()`/`push_async_callback()` для async-менеджеров и корутин-очисток; синхронные менеджеры он тоже принимает (`enter_context`), что удобно для смешанного набора ресурсов (подробно про `__aexit__` — 4.9).
 
 ## 2.5. Несколько менеджеров в одном `with` { #2.5 }
 
@@ -177,6 +195,25 @@ print("Программа продолжает работу")
 ⚠️ **Безусловный `return True` блокирует `KeyboardInterrupt` и `SystemExit`** — пользователь не сможет остановить процесс Ctrl+C, а `sys.exit()` будет молча проигнорирован. Подавлять можно **только ожидаемые бизнес-исключения**, проверяя `issubclass(exc_type, ExpectedException)`.
 
 ⚠️ **Truthy/Falsy контракт `__exit__`**: интерпретатор проверяет результат в булевом контексте. Любое truthy (`True`, `1`, `"str"`) — подавляет. Любое falsy (`None`, `False`, `0`, `""`) — пробрасывает дальше. Поскольку функция без `return` возвращает `None`, стандартный `def __exit__(self, *args): pass` **гарантирует проброс всех ошибок**.
+
+**`__exit__` и exception chaining (PEP 3134, Python 3.0).** Сами цепочки (`__context__`/`__cause__`) разобраны в 1.22; контекстный менеджер добавляет два нюанса:
+
+- если `__exit__` **подавил** исключение (вернул truthy), цепочкивания нет вовсе — исключение отброшено, `__context__` никому не присваивается;
+- если исключение поднято **из самого `__exit__`**, оно получает `__context__` == исходное исключение `with`-блока: в traceback видны обе ошибки.
+
+```python
+class ReError:
+    def __enter__(self): return self
+    def __exit__(self, et, ev, tb):
+        if et is not None:
+            raise RuntimeError("cleanup failed") from ev   # __cause__ = исходная ошибка
+
+try:
+    with ReError():
+        raise ValueError("boom")
+except RuntimeError as e:
+    print(repr(e.__cause__))     # ValueError('boom')
+```
 
 ## 2.7. `contextlib.redirect_stdout`/`redirect_stderr` { #2.7 }
 
@@ -300,7 +337,7 @@ asyncio.run(main())   # запускаем event loop; main() определен
 
 ### `nullcontext` (Python 3.7+) — менеджер-заглушка { #2.8-nullcontext }
 
-Незаменим для **опциональных** контекстных менеджеров — «ничего не делать», если ресурс не нужен:
+Незаменим для **опциональных** контекстных менеджеров — «ничего не делать», если ресурс не нужен (в 3.14 появился параметр `reentrant=False`: повторный `with` на том же экземпляре поднимет `RuntimeError` — явное «вход только один раз»; в 3.12/3.13 параметра нет):
 
 ```python
 from contextlib import nullcontext
@@ -330,6 +367,8 @@ with chdir("/tmp/build"):
 ```
 
 Заменяет бойлерплейт `old = os.getcwd(); try: os.chdir(new); ... finally: os.chdir(old)`.
+
+⚠️ `chdir` меняет cwd **всего процесса**, а не отдельного потока: в многопоточном коде (и на thread-исполнителях asyncio) смена видна всем потокам одновременно. Для изоляции — subprocess или API, не зависящий от cwd.
 
 > **→ см. также:** Часть IV (4.8) — async generators и `aclose()` как часть протокола; Часть III (3.4) — `close()` для синхронных генераторов.
 

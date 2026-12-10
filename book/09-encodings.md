@@ -127,7 +127,7 @@ reader = info.streamreader(fake_stream)
 reader.read()  # если не падает — кодек подходит для исходного кода
 ```
 
-Примечание: `set(encodings.aliases.aliases.values())` даёт 98 канонических имён, а модулей в пакете `encodings/` — 121; 22 кодека (`cp1006`, `cp720`, `cp737`, `cp856`, `cp874`, `cp875`, `charmap`, ...) не имеют алиаса и в таблицу не попадут, хотя по каноническому имени остаются lookup-оспособными (search_function падает обратно на `norm_encoding`).
+Примечание: `set(encodings.aliases.aliases.values())` даёт 98 канонических имён, а файлов в пакете `encodings/` — 122 (120 кодек-модулей плюс `__init__.py` и `aliases.py`); 22 кодека (`cp1006`, `cp720`, `cp737`, `cp856`, `cp874`, `cp875`, `charmap`, ...) не имеют алиаса и в таблицу не попадут, хотя по каноническому имени остаются lookup-оспособными (search_function падает обратно на `norm_encoding`).
 
 ## 9.5. Свой кодек через `codecs.register()` { #9.5 }
 
@@ -180,6 +180,23 @@ import secret_lab       # CPython видит директиву и исполь�
 ```
 
 CPython видит директиву `# -*- coding: my_rot13 -*-`, зовёт наш зарегистрированный `find_my_codec`, успешно расшифровывает файл и выполняет его.
+
+### Кастомные обработчики ошибок — `codecs.register_error` { #9.5-registererror }
+
+Помимо регистрации кодека, можно зарегистрировать **обработчик ошибок** — свою политику замены при декодировании/кодировании, доступную по имени в `errors=` наряду со `strict`/`ignore`/`replace`:
+
+```python
+import codecs
+
+def askip(exc):
+    # получаем UnicodeDecodeError; возвращаем (замена, позиция продолжения)
+    return ("a", exc.end)
+
+codecs.register_error("askip", askip)
+"привет".encode("utf-8").decode("ascii", errors="askip")   # 'aaaaaa'
+```
+
+Обработчик вызывается на каждой ошибке с позиционным продолжением — так собирается весь результат. Полный список стандартных политик: `codecs.register_error`-документация и атрибут `codecs`-модуля (`strict`, `ignore`, `replace`, `backslashreplace`, `surrogateescape` и др.).
 
 ## 9.6. Механика `search_function` в `encodings/__init__.py` { #9.6 }
 

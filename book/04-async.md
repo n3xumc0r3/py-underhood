@@ -426,7 +426,7 @@ async def main():
 | HTTP-запросы к 100 URLам одновременно | `asyncio` + `httpx.AsyncClient` | тысячи корутин дешевле потоков, нет переключения контекста ядром |
 | HTTP-запросы к 10 URLам, есть только `requests` | `ThreadPoolExecutor(max_workers=10)` | нет смысла переписывать на async ради 10 запросов |
 | Умножение больших матриц, pure Python | `multiprocessing` (или `numpy` без Python) | GIL убивает параллелизм в потоках |
-| Парсинг 1000 файлов с диска | `asyncio` (если OS поддерживает async I/O) или `ThreadPool` | I/O-bound, CPU простаивает |
+| Парсинг 1000 файлов с диска | `ThreadPool` (event loop дисковый I/O по-настоящему не асинхронизирует — даже с `aiofiles` под капотом потоки) | I/O-bound, CPU простаивает |
 | Вызов долгой C-функции (напр. `numpy.linalg.svd` на большом массиве) | `multiprocessing` **или** `threading` | C-расширения отпускают GIL, потоки работают |
 | CPU-bound + I/O-bound смешанный | `multiprocessing` для CPU + `asyncio` для I/O | каждый работает в своей зоне |
 | Legacy sync-код, который нужно ускорить | `ThreadPoolExecutor` для I/O, `ProcessPool` для CPU | минимальные изменения в коде |
@@ -742,6 +742,20 @@ async def fetch_with_retry(url, max_retries=3):
     raise RuntimeError("Все попытки провалены")
 ```
 
+**Ложные отмены и `uncancel()` (3.11+).** `asyncio.timeout` и `TaskGroup` реализуют таймаут через отмену текущей/дочерних задач — код, ловящий `CancelledError` как поток управления, обязан отличать «чужую» отмену от собственной: `task.cancelling()` — счётчик запросов отмены, `task.uncancel()` — уменьшает его (возвращает прежнее значение):
+
+```python
+async def resilient(barrier):
+    try:
+        await barrier.wait()
+    except CancelledError:
+        if asyncio.current_task().uncancel() == 0:
+            raise      # отменяли саму задачу — пробрасываем
+        # else: отмена принадлежала timeout()/TaskGroup — глотаем и живём дальше
+```
+
+Без `uncancel()` задача, проглотившая чужую отмену, «выживает» в TaskGroup и ломает его семантику. До кучи в комплекте 4.7: `asyncio.Event` (set/wait/clear), `asyncio.Condition` и `asyncio.Barrier` (3.11+: `wait()`, `abort()`, Parties-счётчик).
+
 ## 4.16. `asyncio.current_task`, `all_tasks`, `run_coroutine_threadsafe`, `to_thread`, `Runner`, `eager_task_factory` { #4.16 }
 
 ### `asyncio.current_task` — текущая задача { #4.16-asynciocurrenttask }
@@ -924,9 +938,11 @@ async def sequential():
     return [await fetch(i) for i in range(100)]
 async def concurrent():
     return await asyncio.gather(*(fetch(i) for i in range(100)))
-# Замер на CPython 3.12.14, 50 прогонов:
-# sequential: ≈ 5.42 с (100 × ~1 мс каждый await + накладные расходы loop)
-# concurrent: ≈ 0.10 с — **~54× ускорение** (event loop держит все 100 параллельно)
+# Замер на CPython 3.12.14: 50 прогонов (числа ниже — суммарно за все 50):
+# sequential: ≈ 5.42 с за 50 прогонов (≈ 0.11 с на прогон: 100 × ~1 мс каждый await
+#             + накладные расходы loop)
+# concurrent: ≈ 0.10 с за 50 прогонов (≈ 2 мс на прогон) — ~51–54× ускорение
+#             (event loop держит все 100 параллельно)
 ```
 Если все задачи I/O-связаны — `gather` даёт **почти линейное** ускорение по числу задач
 (event loop спокойно держит десятки тысяч параллельных корутин — сами по себе они стоят сотни байт).

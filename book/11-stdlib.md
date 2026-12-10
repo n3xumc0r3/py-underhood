@@ -418,7 +418,7 @@ print(_PrivateClass)  # NameError
 
 ## 11.8. `pickle` и его опасности { #11.8 }
 
-`pickle` сериализует почти любой Python-объект. **Но**: `pickle.loads(data)` исполняет произвольный код через `__reduce__`:
+`pickle` сериализует почти любой Python-объект (протоколы: `pickle.DEFAULT_PROTOCOL == 4` — с 3.8, `pickle.HIGHEST_PROTOCOL == 5` — out-of-band buffers, PEP 574). **Но**: `pickle.loads(data)` исполняет произвольный код через `__reduce__`:
 
 ```python
 import pickle, os
@@ -987,7 +987,7 @@ finally:
     signal.alarm(0)   # отменить
 ```
 
-⚠️ `signal` работает только в главном потоке: в другом потоке — `ValueError: signal only works in main thread`. В asyncio используйте `loop.add_signal_handler` (см. ниже).
+⚠️ `signal` работает только в главном потоке: в другом потоке — `ValueError: signal only works in main thread of the main interpreter`. В asyncio используйте `loop.add_signal_handler` (см. ниже).
 
 ### `atexit` — финализаторы при выходе { #11.16-atexit }
 
@@ -2138,7 +2138,23 @@ math.factorial(5)  # 120
 
 `math.prod`, `math.comb`, `math.perm`, `math.isqrt`, `math.lcm` — малоизвестные, но очень полезные функции, заменяющие кучи `reduce` и `factorial`-обёрток.
 
-### `statistics` — статистика { #11.28-statistics }
+### `statistics` — статистика { #11.28-statistics }### `cmath` — математика комплексных чисел { #11.28-cmath }
+
+`math` при комплексном аргументе всегда падает (`math.sqrt(-1)` → `ValueError: math domain error`). Зеркальный модуль `cmath` принимает и отдаёт `complex`, работая с отрицательными под корнем, экспонентами и логарифмами по главным ветвям:
+
+```python
+import cmath
+cmath.sqrt(-1)               # 1j
+cmath.log(-1)                # 3.141592653589793j — главная ветвь (πi)
+cmath.phase(1 + 1j)          # 0.7853981633974483 — угол (arg)
+cmath.polar(1 + 1j)          # (1.4142135623730951, 0.7853981633974483) — (модуль, угол)
+cmath.rect(2**0.5, cmath.pi / 4)   # (1.0000000000000002+1.0000000000000002j) — обратно
+abs(3 + 4j)                  # 5.0 — модуль и без cmath (встроенный abs)
+```
+
+Константы и функции (`pi`, `e`, тригонометрия, гиперболика) совпадают по именам с `math`. Обратная сторона: `cmath` принимает и вещественные аргументы, но всегда возвращает `complex` — `cmath.sqrt(4)` → `(2+0j)`.
+
+
 
 ```python
 import statistics

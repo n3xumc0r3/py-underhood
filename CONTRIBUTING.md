@@ -15,15 +15,15 @@
 py-underhood/
 ├── book/                       # Исходники глав (docs_dir для mkdocs)
 │   ├── index.md                # Обложка + оглавление
-│   ├── 01-basics.md ... 12-linters.md
-│   └── appendix-a-plagiarism.md ... appendix-d-references.md
+│   ├── 01-basics.md ... 18-c-api.md
+│   └── appendix-a-references.md ... appendix-e-randomness.md
 ├── scripts/                    # Утилиты (split, build checks)
 ├── .github/
 │   ├── ISSUE_TEMPLATE/         # Шаблоны issue
 │   ├── workflows/              # GitHub Actions: авто-деплой mkdocs
 │   └── PULL_REQUEST_TEMPLATE.md
 ├── mkdocs.yml                  # Конфиг сайта
-├── requirements.txt            # mkdocs + mkdocs-material
+├── requirements.txt            # mkdocs + material + pymdown-extensions + Pygments
 ├── LICENSE                     # CC BY-NC-SA 4.0 (проза)
 ├── CODE_LICENSE                # MIT (код)
 ├── CONTRIBUTING.md             # этот файл
@@ -107,7 +107,7 @@ mkdocs serve
 ## Процесс review
 
 1. PR открывается с заполненным шаблоном (см. `.github/PULL_REQUEST_TEMPLATE.md`).
-2. CI прогоняет `mkdocs build --strict` — если есть ошибки в структуре markdown или битые ссылки, PR не пройдёт.
+2. Сайт собирается через `mkdocs build --strict` (при синке в user-pages репо) — битые ссылки сломают деплой, поэтому перед PR прогоните `mkdocs build --strict` локально.
 3. Ревью — в течение 1–7 дней. Возможно, попросят уточнения или изменения.
 4. Мерж — squash & merge, чтобы история коммитов оставалась чистой.
 

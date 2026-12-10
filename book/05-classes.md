@@ -191,6 +191,8 @@ print(isinstance(42, HasLen))         # False
 
 ⚠️ `@runtime_checkable` проверяет только **наличие методов**, не их сигнатуры. Для полной проверки — только mypy.
 
+⚠️ Протокол с **non-method** членом (`x: int`) не работает ни с `issubclass`, ни с `isinstance` — `TypeError: Protocols with non-method members don't support issubclass()`: runtime-проверка умеет только «есть ли метод», о данных она знать не может.
+
 `Protocol` — это **duck typing для type checker'а**: «если ходит как утка и крякает как утка — это утка».
 
 ## 5.4. MRO и C3-линеаризация { #5.4 }
@@ -358,7 +360,9 @@ print(Service.log_level)   # DEBUG
 ⚠️ **Связка `@classmethod @property` удалена в Python 3.13**: в 3.11 появился `DeprecationWarning`, в 3.12 его убрали из-за жалоб на совместимость, в 3.13 chained classmethod-дескрипторы больше не поддерживаются — паттерн не работает вовсе. Например:
 
 ```python
-class MyClass:          # 3.12 — работает, на 3.13+ — TypeError при инстанцировании
+class MyClass:          # 3.12 — работает; на 3.13+ класс и MyClass() создаются без
+                        # ошибок, но MyClass.name — <bound method name ...>, а не
+                        # значение 'Python' (не TypeError)
     @classmethod
     @property
     def name(cls):
@@ -693,6 +697,8 @@ import json; json.dumps({"role": Role.ADMIN})  # '{"role": "admin"}'
 
 **Алиасы и `@unique`** — если два имени получают одинаковое значение, второе становится алиасом (молча). `@enum.unique` запрещает это:
 
+**Точечное управление членами (3.11+)**: `enum.member(...)` / `enum.nonmember(...)` — принудительно сделать значение членом энума или оставить обычным атрибутом класса (методы и так не становятся членами); `enum.global_enum` переэкспортирует члены как константы модуля (`ADMIN` вместо `Status.ADMIN.value`).
+
 ```python
 from enum import Enum, unique
 class Status(Enum):
@@ -928,6 +934,24 @@ int_stack: Stack[int] = Stack()
 int_stack.push(1)
 int_stack.push("x")   # mypy ошибётся
 ```
+
+### PEP 695: синтаксис generics (3.12+) и TypeVarTuple (PEP 646, 3.11+) { #5.12-pep695 }
+
+С 3.12 параметр типа объявляется прямо в `class`/`def` — без ручных `TypeVar`/`Generic`:
+
+```python
+class Stack[T]:                          # == class Stack(Generic[T]) + TypeVar('T')
+    def __init__(self):
+        self._items: list[T] = []
+    def push(self, x: T) -> None: ...
+
+def first[L](items: list[L]) -> L: return items[0]    # generic-функция
+
+type Vector[T] = list[tuple[T, float]]   # параметризованный type-алиас
+type IntOrStr = int | str                # простой алиас (аналог TypeAlias)
+```
+
+Для вариативного числа типов — `TypeVarTuple`/`Unpack` (PEP 646, 3.11): типизирует «сколько угодно размерностей» в numpy-стиле (`def stack(*shape: Unpack[tuple[int, ...]]) -> Array[Unpack[tuple[int, ...]]]`).
 
 ### `typing.cast` — статическая подсказка, runtime no-op { #5.12-typingcast }
 
@@ -1411,14 +1435,18 @@ class Derived(Base):
 ### `@deprecated` (PEP 702, Python 3.13+) { #5.12-deprecated }
 
 ```python
-from typing import deprecated
+# PEP 702: декоратор живёт в warnings (не в typing!) и появился в 3.13:
+from warnings import deprecated
 
 @deprecated("Use new_func instead")
 def old_func():
     ...
 
-old_func()   # mypy/IDE покажет deprecation warning
+old_func()   # DeprecationWarning: Use new_func instead
+             # (mypy/IDE тоже помечают вызов как deprecated)
 ```
+
+⚠️ **Импорт — из `warnings`, а не из `typing`.** `warnings.deprecated` — класс, добавленный в Python 3.13 (PEP 702; в 3.12 его нет). В `typing` такого декоратора нет ни в одной версии CPython — `from typing import deprecated` даёт `ImportError` на любой версии. Для 3.12 и старше — бэкпорт из `typing_extensions`.
 
 ### `reveal_type` — что mypy думает о типе { #5.12-revealtype }
 
@@ -1778,7 +1806,7 @@ if match:
     print(match.group())   # '42'
 ```
 
-⚠️ В Python 3.8+ `Pattern` и `Match` deprecated — используйте `re.Pattern[str]` и `re.Match[str]` напрямую. В Python 3.13 `typing.Pattern`/`typing.Match` (и пространства `typing.io`/`typing.re`) **удалены**.
+⚠️ В Python 3.8+ `Pattern` и `Match` deprecated — используйте `re.Pattern[str]` и `re.Match[str]` напрямую. Пространства `typing.io`/`typing.re` удалены в **3.12**, но сами `typing.Pattern`/`typing.Match` **не удалены и в 3.13/3.14** — `from typing import Pattern` по-прежнему работает (deprecated с 3.8). Правило прежнее: писать `re.Pattern[str]`/`re.Match[str]`.
 
 ## 5.15. `typing.TYPE_CHECKING` — типы только для статического анализа { #5.15 }
 

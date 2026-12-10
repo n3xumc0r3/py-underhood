@@ -37,7 +37,7 @@ print(calculate_something())   # KeyError: 'result' — а не 42!
 
 `.__annotations__['result']` → `[IDENTIFIER, DOT, IDENTIFIER, LBRACKET, STRING, RBRACKET]` — выглядит как обычное чтение словаря.
 
-⚠️ **Получение аннотаций**: `typing.get_type_hints(func)` (доступна с Python 3.5) делает правильный резолв строковых аннотаций (PEP 563, `from __future__ import annotations` — опционально с 3.7), но для функции из примера выше вернёт `{}` — локальная аннотация `result: 42` не сохраняется вообще (PEP 526).
+⚠️ **Получение аннотаций**: `typing.get_type_hints(func)` (доступна с Python 3.5) делает правильный резолв строковых аннотаций (PEP 563 — опционально с 3.7, но отклонён: с 3.14 аннотации ленивы по умолчанию (PEP 649/749, модуль `annotationlib`), строковые аннотации без `__future__`-импорта — норма), но для функции из примера выше вернёт `{}` — локальная аннотация `result: 42` не сохраняется вообще (PEP 526).
 
 ## 7.2. `setattr`/`getattr`/`delattr` { #7.2 }
 
@@ -292,6 +292,7 @@ import ast
 tree = compile("x = 1 + 2", "<s>", "exec", flags=ast.PyCF_ONLY_AST)
 print(type(tree))  # <class 'ast.Module'> — AST, не байт-код, код НЕ выполнен
 # Эквивалент ast.parse, но через compile — для совместимости с флагами
+# Обратное направление тоже работает: compile(tree, "<s>", "exec") — AST -> code object
 
 # exec/eval могут принимать code object или строку
 exec("x = 10; print(x + 5)")   # 15
@@ -796,9 +797,11 @@ print(m['Author'])
 print(m['Summary'])
 
 # Entry points (например, плагины для pytest)
-for ep in entry_points(group='pytest.plugins'):
-    print(ep.name, ep.value)
+for ep in entry_points(group='pytest11'):   # плагины pytest — группа 'pytest11',
+    print(ep.name, ep.value)                # не 'pytest.plugins' (той не существует)
 ```
+
+> **→ см. также:** `importlib.util.find_spec("name")` — проверить наличие модуля (и получить loader/origin), **не выполняя импорт**: возвращает `None`, если модуля нет, вместо ловли `ModuleNotFoundError`.
 
 ## 7.13. `ast` — разбор исходного кода в AST { #7.13 }
 
@@ -1325,5 +1328,98 @@ print(timeit.timeit(lambda: f.__code__.co_varnames,  number=100_000))  # ≈ 0.0
 `inspect.signature` **в ~110× медленнее** прямого чтения `__code__` — он строит
 полноценный `Signature` объект с `Parameter`'ами, дефолтами, аннотациями.
 На горячих путях DI-фреймворков — кешируйте по `f`.
+
+## 7.15. Пользовательские метаклассы { #7.15 }
+
+Метакласс — это класс, экземплярами которого являются классы. Любой `class`-statement — вызов метакласса: `class Foo(Base): ...` разворачивается примерно в `Foo = Meta("Foo", (Base,), namespace)`, где `Meta` берётся из kwarg `metaclass=` в теле класса, иначе — метакласс ближайшего из `bases`, иначе — `type`. Трёхаргументный `type()` из 7.5 — ручной вызов дефолтного метакласса. Обещанное в 6.8 «тяжёлое артиллерийское» применение — перехват самого создания класса — выглядит так:
+
+```python
+class Tracing(type):
+    def __new__(mcls, name, bases, ns, **kw):
+        print(f"создаётся класс {name}; базы: {[b.__name__ for b in bases]}")
+        print(f"в теле: {[k for k in ns if not k.startswith('__')]}")
+        return super().__new__(mcls, name, bases, ns, **kw)
+
+class A(metaclass=Tracing):
+    x = 1
+
+# создаётся класс A; базы: []
+# в теле: ['x']
+```
+
+### Что и когда перехватывается { #7.15-chto }
+
+`Meta.__new__` выполняется **до** создания класса — последняя точка, где можно менять namespace целиком: поднять ошибку (валидация тела класса), добавить или убрать атрибуты, подменить `__slots__`. Канонический кейс из 6.8 — подмена `__slots__` из аннотаций:
+
+```python
+class Slotted(type):
+    def __new__(mcls, name, bases, ns):
+        anns = ns.get('__annotations__', {})
+        if anns and '__slots__' not in ns:
+            ns['__slots__'] = tuple(anns)     # подмена ДО type.__new__
+        return super().__new__(mcls, name, bases, ns)
+
+class Point(metaclass=Slotted):
+    x: int
+    y: int
+
+print(Point.__slots__)      # ('x', 'y')
+p = Point(); p.x = 1        # ок
+# p.z = 2                   # AttributeError: 'Point' object has no attribute 'z'
+```
+
+`Meta.__init__` (и `__call__`) видят класс **после** создания — там уместны регистрация и патчинг:
+
+```python
+_PLUGINS = {}
+
+class PluginMeta(type):
+    def __init__(cls, name, bases, ns, **kw):
+        super().__init__(name, bases, ns)
+        if 'key' in ns:
+            _PLUGINS[ns['key']] = cls
+
+class Export(metaclass=PluginMeta): pass
+class ZipExport(Export):
+    key = "zip"             # ZipExport уже зарегистрирован
+
+print(list(_PLUGINS))       # ['zip']
+```
+
+Нюанс: kwargs из `class`-заголовка (`class X(Base, key=1)`) попадают и в `Meta.__new__` (через `**kw`), и в `__init_subclass__` родителя (PEP 487) — если метакласс их не перехватит, `object.__init_subclass__` ответит `TypeError: ... takes no keyword arguments`. Поэтому выше `key` — обычный атрибут тела класса.
+
+Для простых реестров достаточно `__init_subclass__` (6.8) — тот же эффект без слоя метакласса; метакласс оправдан, когда менять нужно именно namespace или сам тип класса.
+
+### Конфликт метаклассов { #7.15-konflikt }
+
+При наследовании от нескольких баз их метаклассы должны «сойтись» на самом производном:
+
+```python
+class M1(type): pass
+class M2(type): pass
+class A(metaclass=M1): pass
+class B(metaclass=M2): pass
+
+class C(A, B): pass
+# TypeError: metaclass conflict: the metaclass of a derived class
+# must be a (non-strict) subclass of the metaclasses of all its bases
+```
+
+Интерпретатор ищет метакласс, являющийся (не строгим) подклассом метаклассов **всех** баз; при двух несвязанных кандидатах — ошибка выше. Лечение — общий предок:
+
+```python
+class M2(M1): pass          # M2 — подкласс M1
+class A(metaclass=M1): pass
+class B(metaclass=M2): pass
+class C(A, B): pass         # ок: побеждает более производный M2
+```
+
+### Когда метакласс не нужен { #7.15-kogda }
+
+- реестр подклассов, валидация объявлений, автообёртки методов → `__init_subclass__` (6.8): обычный метод, без `metaclass=` у каждого потомка;
+- привязка имени → `__set_name__` (6.3); подмена конкретного атрибута → декоратор;
+- «метакласс» из одной функции: `metaclass=` принимает любой callable с сигнатурой `(name, bases, ns)` — класс не обязателен.
+
+Цена — не скорость (класс создаётся один раз), а сложность: лишний слой `type.__new__` в стеке, совместимость всех метаклассов иерархии, чуть запутаннее отладка. Практический критерий: если задача решается `__init_subclass__` — это лучший выбор.
 
 

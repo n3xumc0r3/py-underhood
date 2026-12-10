@@ -203,6 +203,7 @@
 - [7.12. `importlib`](07-metaprogramming.md#7.12)
 - [7.13. `ast`](07-metaprogramming.md#7.13)
 - [7.14. `dir()`](07-metaprogramming.md#7.14)
+- [7.15. Пользовательские метаклассы](07-metaprogramming.md#7.15)
 
 ### Часть VIII. Внутренности CPython
 
