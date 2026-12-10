@@ -299,7 +299,8 @@ real_function.__code__ = real_function.__code__.replace(
     co_name="innocent_helper",
     co_filename="<stdlib>",
 )
-# В traceback теперь будет: File "<stdlib>", line 1, in innocent_helper
+# Файл и имя подменятся, но co_firstlineno НЕ меняется: в traceback останется
+# исходный номер строки def (та же, что в файле студента), а не line 1
 ```
 
 ### Чтение данных из фрейма тестирующего { #chtenie }
@@ -477,7 +478,8 @@ code = 0
 for i, ok in enumerate(results):
     if not ok:
         code |= 1 << i
-sys.exit(code)   # 0 — все зелёные; 5 — провалены биты 0 и 2
+sys.exit(code)   # 0 — все зелёные; 7 — провалены биты 0, 1 и 2
+# (бит 0 не взводится без бита 1: "system" входит в forbidden — комбинация 5 недостижима)
 ```
 
 ```python
